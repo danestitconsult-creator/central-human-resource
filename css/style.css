@@ -556,3 +556,15 @@ a.avatar { text-decoration: none; }
 .code-input { max-width: 150px; }
 .other-name { margin-top: 6px; min-width: 190px; }
 .grid-table tr.sub td { color: var(--muted, #5b6b73); font-size: 13px; }
+
+/* ---------- show / hide password (eye) ---------- */
+.pw-field { position: relative; display: block; }
+.pw-field input { padding-right: 46px; }
+.pw-toggle { -webkit-appearance: none; appearance: none; position: absolute; top: 0; right: 0; height: 100%; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; color: var(--muted); cursor: pointer; padding: 0; }
+.pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.pw-toggle .eye-off { display: none; }
+.pw-toggle.on { color: var(--primary); }
+.pw-toggle.on .eye-on { display: none; }
+.pw-toggle.on .eye-off { display: block; }
+@media (hover: hover) { .pw-toggle:hover { color: var(--text); } }
+input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge adds its own eye: hide it so there is only one */

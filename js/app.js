@@ -3,7 +3,7 @@ import { initAuth } from "./auth.js";
 import {
   collection, doc, getDoc, getDocFromCache, setDoc, updateDoc, deleteDoc, query, where, getDocs, getDocsFromCache
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { computeSummary, pct, LEVELS, CHECKLIST, LEAVE_TYPES, computeLeave, leaveDays, leaveResumes, leaveStatus } from "./calc.js";
+import { computeSummary, pct, LEVELS, STAFF_TYPES, CHECKLIST, LEAVE_TYPES, computeLeave, leaveDays, leaveResumes, leaveStatus } from "./calc.js";
 import { isIOS, isStandalone, isEmbeddedWebView } from "./env.js";
 import { loadRoll, loadAllRolls, saveRolls, deleteRoll, parseRollWorkbook, prepareRoll, matchStaff, crossCheck, rollKey } from "./roll.js";
 import { EV_LIMITS, EV_CATEGORIES, EV_CATEGORIES_EDTECH, prepareEvidenceFile, dataUrlToBlob, fmtSize } from "./evidence.js";
@@ -78,7 +78,7 @@ let profile = { role: "monitor" }, readOnly = false, dashView = "mine";
 let saveTimer = null, dirty = false;
 
 /* ---------- blank data ---------- */
-const blankAtt = () => ({ name: "", level: "", grade: "", dept: "", signed: "", arrival: "", present: "", status: "", remarks: "" });
+const blankAtt = () => ({ name: "", staffType: "", level: "", grade: "", dept: "", signed: "", arrival: "", present: "", status: "", remarks: "" });
 const blankMov = () => ({ name: "", level: "", dept: "", left: "", reason: "", destination: "", authorisedBy: "", entered: "", expectedReturn: "", remarks: "" });
 const blankFind = () => ({ finding: "", level: "", evidence: "", action: "", officer: "", deadline: "" });
 const blankLeave = (name = "") => ({ name, type: "", start: "", end: "", remarks: "" });
@@ -107,7 +107,7 @@ function newInspection(dept = "hr") {
     department: "hr",
     ownerName: user.displayName || user.email || "",
     createdAt: Date.now(), updatedAt: Date.now(),
-    institution: { name: "", code: "", location: "", head: "", date: "", type: "", team: "", arrived: "", departed: "", roll: "", startTime: "", categories: [] },
+    institution: { name: "", code: "", location: "", head: "", date: "", type: "", team: "", arrived: "", departed: "", roll: "", startTimeTeaching: "", startTimeAdmin: "", categories: [] },
     attendance: rep(10, blankAtt),
     movement: rep(5, blankMov),
     leave: rep(5, blankLeave),
@@ -145,9 +145,12 @@ function normaliseEdtech(d) {
 function normalise(d) {
   if (deptOf(d) === "edtech") return normaliseEdtech(d);
   const base = newInspection("hr");
+  const inst = { ...base.institution, ...(d.institution || {}), categories: parseCategories(d.institution?.categories) };
+  // Checks recorded before the split had one official start time for everybody: it now applies to both groups until changed
+  if (d.institution?.startTime) { inst.startTimeTeaching ||= d.institution.startTime; inst.startTimeAdmin ||= d.institution.startTime; }
   return {
     ...base, ...d, department: "hr",
-    institution: { ...base.institution, ...(d.institution || {}), categories: parseCategories(d.institution?.categories) },
+    institution: inst,
     attendance: (d.attendance?.length ? d.attendance : base.attendance)
       .map(r => ({ ...blankAtt(), ...r, signed: yn(r.signed), present: yn(r.present) })),
     movement: (d.movement?.length ? d.movement : base.movement)
@@ -422,6 +425,24 @@ initAuth(async u => {
   if (u) { await loadProfile(); await loadInstitutions(); showIosHint(); route(); }
   else { state = null; docId = null; profile = { role: "monitor" }; dashView = "mine"; dashDept = "hr"; allRolls = null; rollStaff = null; evidence = null; main.innerHTML = ""; }
 });
+
+/* ---------- official start times: one for teaching staff, one for administrative staff ---------- */
+// With no staff type chosen the start time is only used when both groups start at the same time, so a row is never marked Late against the wrong group's time
+function startTimeFor(type) {
+  const t = state?.institution?.startTimeTeaching || "", a = state?.institution?.startTimeAdmin || "";
+  if (type === "Teaching") return t;
+  if (type === "Administrative") return a;
+  return t === a ? t : "";
+}
+function refreshPunctuality() {
+  state.attendance.forEach((row, n) => {
+    const start = startTimeFor(row.staffType);
+    if (!row.arrival || !start || (row.status && row.status !== "On time" && row.status !== "Late")) return;
+    row.status = row.arrival > start ? "Late" : "On time";
+    const s = main.querySelector(`[data-path="attendance.${n}.status"]`);
+    if (s) { s.value = row.status; s.dataset.val = row.status; }
+  });
+}
 
 /* ---------- dashboard ---------- */
 async function showDashboard() {
@@ -702,7 +723,8 @@ function tInstitution() {
       ${f("Monitoring team members", "team")}
       ${f("Time team arrived", "arrived", "time")}
       ${f("Time team departed", "departed", "time")}
-      ${et ? "" : f("Official start time of work", "startTime", "time")}
+      ${et ? "" : f("Official start time of work: Teaching staff", "startTimeTeaching", "time")}
+      ${et ? "" : f("Official start time of work: Administrative staff", "startTimeAdmin", "time")}
     </div>
   </section>
   ${et ? "" : `<section class="section">
@@ -734,6 +756,7 @@ function tAttendance() {
     <td class="num">${n + 1}</td>
     <td>${inp(`attendance.${n}.name`, r.name, "text", 'list="roll-names" autocomplete="off"')}</td>
     <td class="roll-cell" data-rb="${n}">${rollBadge(r.name)}</td>
+    <td>${sel(`attendance.${n}.staffType`, STAFF_TYPES, r.staffType)}</td>
     <td>${sel(`attendance.${n}.level`, LEVELS, r.level)}</td>
     <td>${inp(`attendance.${n}.grade`, r.grade)}</td>
     <td>${inp(`attendance.${n}.dept`, r.dept)}</td>
@@ -744,9 +767,9 @@ function tAttendance() {
     <td>${inp(`attendance.${n}.remarks`, r.remarks)}</td>
     <td><button class="icon" title="Remove row" data-del="attendance.${n}">✕</button></td></tr>`).join("");
   return `<h3>Attendance and punctuality</h3>
-    <p class="muted small">Entering an arrival time sets the status to <b>On time</b> or <b>Late</b> automatically using the official start time (you can still change it).</p>
+    <p class="muted small">Entering an arrival time sets the status to <b>On time</b> or <b>Late</b> automatically using the official start time for that person's <b>staff type</b>: Teaching or Administrative (you can still change it). Choose the staff type first if the two start times differ.</p>
     <div class="scroll"><table class="grid-table stackable"><thead><tr>
-      <th>No.</th><th>Name of staff</th><th>On roll?</th><th>Level</th><th>Grade</th><th>Unit / Dept</th><th>Signed register?</th>
+      <th>No.</th><th>Name of staff</th><th>On roll?</th><th>Staff type</th><th>Level</th><th>Grade</th><th>Unit / Dept</th><th>Signed register?</th>
       <th>Arrival (hh:mm)</th><th>Physically present?</th><th>Status</th><th>Remarks</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table></div>
     <button class="btn" data-add="attendance">+ Add row (${state.attendance.length}/${LIMITS.attendance})</button>${rollDatalist()}`;
@@ -838,6 +861,9 @@ function tSummary() {
   const flag = (n, label) => `<div class="flag${n > 0 ? " raised" : ""}"><b>${n}</b><span>${label}</span></div>`;
 
   const levelRows = [...s.byLevel, ...(s.noLevel.listed ? [s.noLevel] : [])];
+  const typeRows = [...s.byType, ...(s.noType.listed ? [s.noType] : [])];
+  const ty = typeRows.map(x => `<tr><td>${x.level}</td><td>${x.listed}</td><td>${x.present}</td><td>${x.late}</td><td>${x.absent}</td>
+    <td><div class="cellbar"><div class="bar"><i class="fill-${toneOf(x.rate)}" style="flex:${x.rate === null ? 0 : x.rate}"></i><i style="flex:${x.rate === null ? 1 : 1 - x.rate};background:transparent;min-width:0"></i></div><span>${pct(x.rate)}</span></div></td></tr>`).join("");
   const lv = levelRows.map(x => `<tr><td>${x.level}</td><td>${x.listed}</td><td>${x.present}</td><td>${x.late}</td><td>${x.absent}</td>
     <td><div class="cellbar"><div class="bar"><i class="fill-${toneOf(x.rate)}" style="flex:${x.rate === null ? 0 : x.rate}"></i><i style="flex:${x.rate === null ? 1 : 1 - x.rate};background:transparent;min-width:0"></i></div><span>${pct(x.rate)}</span></div></td></tr>`).join("");
 
@@ -888,7 +914,11 @@ function tSummary() {
       <div><h4 style="margin-bottom:10px">By staff level</h4>
       <div class="scroll" style="max-height:none;margin-top:0"><table class="grid-table"><thead><tr><th>Level</th><th>Listed</th><th>Present</th><th>Late</th><th>Absent</th><th>Attendance rate</th></tr></thead><tbody>${lv}</tbody>
         <tfoot><tr class="total"><td>All staff listed</td><td>${s.listed}</td><td>${s.onTime + s.late}</td><td>${s.late}</td><td>${s.absent}</td><td>${pct(s.attendanceRate)}</td></tr></tfoot></table></div>
-      <p class="muted small">Present means On time or Late. Absent means without approval. The last row before the total, if shown, holds staff whose Level has not been selected.</p></div>
+      <p class="muted small">Present means On time or Late. Absent means without approval. The last row before the total, if shown, holds staff whose Level has not been selected.</p>
+      <h4 style="margin:18px 0 10px">Teaching and administrative staff</h4>
+      <p class="muted small" style="margin:0 0 8px">Official start time: teaching ${esc(i.startTimeTeaching || "not set")}, administrative ${esc(i.startTimeAdmin || "not set")}.</p>
+      <div class="scroll" style="max-height:none;margin-top:0"><table class="grid-table"><thead><tr><th>Staff type</th><th>Listed</th><th>Present</th><th>Late</th><th>Absent</th><th>Attendance rate</th></tr></thead><tbody>${ty}</tbody>
+        <tfoot><tr class="total"><td>All staff listed</td><td>${s.listed}</td><td>${s.onTime + s.late}</td><td>${s.late}</td><td>${s.absent}</td><td>${pct(s.attendanceRate)}</td></tr></tfoot></table></div></div>
     </div>`;
 }
 
@@ -1630,21 +1660,25 @@ main.addEventListener("input", e => {
   if (path.startsWith("tools.") && $("tools-flags")) $("tools-flags").innerHTML = toolsFlags();
   if ((path.startsWith("allocation.") || path.startsWith("tools.")) && $("alloc-footer")) $("alloc-footer").innerHTML = allocFooter();
 
-  // Auto-suggest On time / Late from arrival time vs official start time
-  const m = path.match(/^attendance\.(\d+)\.arrival$/);
-  if (m && el.value && state.institution.startTime) {
-    const row = state.attendance[m[1]];
-    if (!row.status || row.status === "On time" || row.status === "Late") {
-      row.status = el.value > state.institution.startTime ? "Late" : "On time";
-      const s = main.querySelector(`[data-path="attendance.${m[1]}.status"]`);
-      if (s) { s.value = row.status; s.dataset.val = row.status; }
-    }
-    if (!row.present) {
-      row.present = "Yes";
-      const p = main.querySelector(`[data-path="attendance.${m[1]}.present"]`);
-      if (p) { p.value = "Yes"; p.dataset.val = "Yes"; }
+  // Auto-suggest On time / Late from arrival time vs the official start time for the person's staff type (teaching or administrative)
+  const m = path.match(/^attendance\.(\d+)\.(arrival|staffType)$/);
+  if (m) {
+    const row = state.attendance[m[1]], start = startTimeFor(row.staffType);
+    if (row.arrival && start) {
+      if (!row.status || row.status === "On time" || row.status === "Late") {
+        row.status = row.arrival > start ? "Late" : "On time";
+        const s = main.querySelector(`[data-path="attendance.${m[1]}.status"]`);
+        if (s) { s.value = row.status; s.dataset.val = row.status; }
+      }
+      if (!row.present) {
+        row.present = "Yes";
+        const p = main.querySelector(`[data-path="attendance.${m[1]}.present"]`);
+        if (p) { p.value = "Yes"; p.dataset.val = "Yes"; }
+      }
     }
   }
+  // Changing a start time re-checks the rows of that group that already have an arrival time
+  if (path === "institution.startTimeTeaching" || path === "institution.startTimeAdmin") refreshPunctuality();
   if (path.startsWith("records.")) $("records-footer").innerHTML = recordsFooter();
   updateTabDots();
   scheduleSave();
@@ -1778,10 +1812,10 @@ function exportXlsx() {
     ["Name of institution", i.name], ["Institute code", i.code], ["Location / district", i.location], ["Head of institution", i.head],
     ["Date of check", i.date], ["Type of check", i.type], ["Monitoring team members", i.team],
     ["Time team arrived / departed", `${i.arrived} / ${i.departed}`], ["Total staff in the institute", i.roll],
-    ["Official start time of work", i.startTime], ["Staff categories covered", (i.categories || []).join(", ")]]);
+    ["Official start time of work: Teaching staff", i.startTimeTeaching], ["Official start time of work: Administrative staff", i.startTimeAdmin], ["Staff categories covered", (i.categories || []).join(", ")]]);
 
-  add("Attendance Sheet", [["No.", "Name of staff", "Level", "Grade", "Unit / Dept", "Signed register?", "Arrival time", "Physically present?", "Status", "Remarks"],
-    ...used(d.attendance).map((r, n) => [n + 1, r.name, r.level, r.grade, r.dept, r.signed, r.arrival, r.present, r.status, r.remarks])]);
+  add("Attendance Sheet", [["No.", "Name of staff", "Staff type", "Level", "Grade", "Unit / Dept", "Signed register?", "Arrival time", "Physically present?", "Status", "Remarks"],
+    ...used(d.attendance).map((r, n) => [n + 1, r.name, r.staffType, r.level, r.grade, r.dept, r.signed, r.arrival, r.present, r.status, r.remarks])]);
 
   add("Movement Log", [["No.", "Name of staff", "Level", "Department", "Time left office", "Reason given", "Destination", "Authorised by", "Entered in movement book?", "Expected return", "Remarks"],
     ...used(d.movement).map((r, n) => [n + 1, r.name, r.level, r.dept, r.left, r.reason, r.destination, r.authorisedBy, r.entered, r.expectedReturn, r.remarks])]);
@@ -1814,7 +1848,9 @@ function exportXlsx() {
     ["On leave but signed or present on the attendance sheet", lv.signedWhileOnLeave], [],
     ["Records compliance rate", pct(s.complianceRate)], [],
     ["Level", "Listed", "Present", "Late", "Absent (no approval)", "Attendance rate"],
-    ...s.byLevel.map(x => [x.level, x.listed, x.present, x.late, x.absent, pct(x.rate)])]);
+    ...s.byLevel.map(x => [x.level, x.listed, x.present, x.late, x.absent, pct(x.rate)]), [],
+    ["Staff type", "Listed", "Present", "Late", "Absent (no approval)", "Attendance rate"],
+    ...s.byType.map(x => [x.level, x.listed, x.present, x.late, x.absent, pct(x.rate)])]);
 
   if (rollStaff) {
     const cc = crossCheck(d.attendance, rollStaff);

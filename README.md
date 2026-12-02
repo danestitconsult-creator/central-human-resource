@@ -64,7 +64,7 @@ python3 -m http.server 8000     # then open http://localhost:8000
 | `js/firebase.js` | Initialises Firebase Auth and Firestore |
 | `js/auth.js` | Log in, create account, Google sign-in, reset password, log out |
 | `js/app.js` | Dashboard, check editor, autosave, Excel export |
-| `js/calc.js` | Human Resource summary formulas (same logic as the workbook) |
+| `js/calc.js` | Human Resource summary formulas (same logic as the workbook), including the teaching and administrative staff table |
 | `js/edtech-calc.js` | EdTech summary formulas: totals, allocation, "adds up" checks (no browser code, tested in Node) |
 | `js/roll-core.js` | Nominal roll logic: reads the HR workbook, matches names, cross-checks an attendance list (no browser code, tested in Node) |
 | `js/roll.js` | Saves and loads the nominal roll in Firestore |
@@ -225,3 +225,13 @@ Checks saved before EdTech existed have no `department` field and are treated as
 `inspections/{id}/evidence/{evId}`: `kind` (`image` | `pdf`), `data` (the file as a data URL), `name`, `size`, `category`, `caption`, `uploadedBy`, `uploadedByName`, `uploadedAt`.
 `roll/{institutionKey}`: `institution`, `sheet`, `staff[]` (`no`, `name`, `job`, `post`), `count`, `onLeave`, `importedAt`, `importedBy`, `source`. The key is the institution name in capitals with spaces and punctuation removed.
 `users/{uid}`: `name`, `email`, `role` (`monitor` | `lead` | `hr` | `edtech` | `deputy`), `createdAt`.
+
+## Show / hide password (eye)
+Every password box on the Log in and Create account screens (password and confirm password) has an **eye button** on its right. Press it to see what you typed, press it again to hide it. It works with the keyboard and screen readers too.
+
+## Teaching and administrative staff (Human Resource checks)
+Teaching and administrative staff often start work at different times, so the Human Resource check now has **two official start times** on the Institution tab: **Teaching staff** and **Administrative staff**.
+- The **Attendance** tab has a new **Staff type** column (Teaching or Administrative). Entering an arrival time marks the person **On time** or **Late** against the start time for their staff type. Choose the staff type first; if it is blank, the app only marks On time / Late when both start times are the same, so nobody is marked Late against the wrong group's time.
+- Changing a start time re-checks the people already entered for that group (only rows still showing On time or Late; a status you set yourself, such as Absent, is never changed).
+- The **Summary** has a new **Teaching and administrative staff** table (listed, present, late, absent and attendance rate for each group), and the **Excel export** has both start times, a Staff type column and the same table.
+- Checks recorded earlier had a single start time: it is used for both groups until you change it. Their rows have no staff type yet, which keeps them working exactly as before.

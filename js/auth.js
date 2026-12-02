@@ -52,6 +52,20 @@ export function initAuth(onUser) {
     $("auth-error").after(note);
   }
 
+  // Eye button on every password box: press to show the password, press again to hide it
+  document.querySelectorAll(".pw-toggle").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const box = btn.parentElement.querySelector("input");
+      const show = box.type === "password";
+      box.type = show ? "text" : "password";
+      btn.classList.toggle("on", show);
+      btn.setAttribute("aria-pressed", String(show));
+      const label = show ? "Hide password" : "Show password";
+      btn.setAttribute("aria-label", label); btn.title = label;
+      box.focus({ preventScroll: true });
+    });
+  });
+
   // Switch between log in / create account
   document.querySelectorAll("[data-auth-tab]").forEach(btn => {
     btn.addEventListener("click", () => {

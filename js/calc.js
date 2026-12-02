@@ -1,5 +1,6 @@
 // Pure calculation logic: mirrors the formulas on the Excel "Summary" sheet.
 export const LEVELS = ["Management", "Senior", "Junior", "Support"];
+export const STAFF_TYPES = ["Teaching", "Administrative"];   // each has its own official start time of work
 
 export const CHECKLIST = [
   "Attendance register is available and in use at all levels",
@@ -55,6 +56,8 @@ export function computeSummary(d) {
   };
   const byLevel = LEVELS.map(level => levelRow(level, att.filter(r => r.level === level)));
   const noLevel = levelRow("Level not selected", att.filter(r => !LEVELS.includes(r.level)));   // so the level table adds up to everyone listed
+  const byType = STAFF_TYPES.map(t => levelRow(t, att.filter(r => r.staffType === t)));
+  const noType = levelRow("Staff type not selected", att.filter(r => !STAFF_TYPES.includes(r.staffType)));   // so the staff type table adds up too
 
   return {
     listed, onTime, late, absent, approved, unmarked, signedNotPresent,
@@ -64,7 +67,7 @@ export function computeSummary(d) {
     notInBook,
     recordsYes: yes, recordsNo: no,
     complianceRate: ratio(yes, yes + no),
-    byLevel, noLevel
+    byLevel, noLevel, byType, noType
   };
 }
 

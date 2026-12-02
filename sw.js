@@ -2,7 +2,7 @@
 // - Your own files: network first (so deployments show up immediately), cache as fallback.
 // - Pinned libraries and fonts (Firebase SDK, Excel export, Google Fonts): cache first.
 // - Firebase Auth / Firestore traffic is never touched here; Firestore has its own offline cache.
-const CACHE = "amc-v7";
+const CACHE = "amc-v8";
 const SHELL = [
   "./", "index.html", "manifest.json", "favicon.ico",
   "css/style.css",

@@ -56,3 +56,21 @@ for (let r = 0; r < 300; r++) {
   eq([x.recordsYes, x.recordsNo], [dd.records.filter(y => y.response === "Yes").length, dd.records.filter(y => y.response === "No").length]);
 }
 console.log(`${n} summary checks passed`);
+
+// ---- teaching / administrative staff: each type has its own table and the rows add up to everyone listed
+{
+  const withType = (name, staffType, status) => ({ name, staffType, level: "", status, signed: "", present: "", arrival: "" });
+  const t = computeSummary({ attendance: [
+    withType("T1", "Teaching", "On time"), withType("T2", "Teaching", "Late"), withType("T3", "Teaching", "Absent"),
+    withType("A1", "Administrative", "On time"), withType("A2", "Administrative", "Absent"),
+    withType("U1", "", "On time"), withType("", "Teaching", "Absent")      // no type chosen / no name (ignored)
+  ], movement: [], records: [] });
+  const get = label => [...t.byType, t.noType].find(x => x.level === label);
+  eq([get("Teaching").listed, get("Teaching").present, get("Teaching").late, get("Teaching").absent], [3, 2, 1, 1], "teaching staff row");
+  eq([get("Administrative").listed, get("Administrative").present, get("Administrative").late, get("Administrative").absent], [2, 1, 0, 1], "administrative staff row");
+  eq([get("Staff type not selected").listed, get("Staff type not selected").present], [1, 1], "rows with no staff type are kept separate");
+  const sumT = k => [...t.byType, t.noType].reduce((a, x) => a + x[k], 0);
+  eq([sumT("listed"), sumT("present"), sumT("late"), sumT("absent")], [t.listed, t.onTime + t.late, t.late, t.absent], "staff type rows add up to the overall figures");
+  near(get("Teaching").rate, 2 / 3, "teaching attendance rate");
+}
+console.log(`calc tests passed (${n} checks)`);
